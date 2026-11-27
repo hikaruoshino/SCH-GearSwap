@@ -43,8 +43,23 @@ function job_setup()
 end
 
 
+-- Vagary モードで固定 (disable) する部位。GearSwap は、ジョブの変更や gs reload でも disable を解かないので、
+-- 固定したかどうかを覚えておき、モードをオフにしたとき・gs c reset all・アンロードのときに解く。
+-- ゾーン移動では解かない (Vagary の中で移動しても、固定したまま持ち越す)
+local VAGARY_SLOTS = {'range','ammo','head','neck','left_ear','right_ear','body','hands','left_ring','right_ring','back','waist','legs','feet'}
+local vagary_locked = false
+
+-- 固定しているときだけ解く (固定していない部位・ほかの理由で固定した部位は触らない)
+local function release_vagary_lock()
+    if not vagary_locked then return end
+    enable(unpack(VAGARY_SLOTS))
+    vagary_locked = false
+end
+
+
 function user_unload()
     send_command('unbind ~f7')
+    release_vagary_lock()
 end
 
 
@@ -71,6 +86,7 @@ function job_post_precast(spell, action, spellMap, eventArgs)
     if is_black and is_nuke and sets.precast.FC.Black then
         -- サポの特性FCを足しても上限80%に届くなら、耳と指を震天中の装備（モクシャ）と同じにする
         local surplus = sets.precast.FC.BlackSurplus and fc_gear_value
+            and type(fc_gear_value.BlackSurplus) == 'number'
             and (fc_gear_value.BlackSurplus + sub_job_fast_cast() >= 80)
         equip(surplus and sets.precast.FC.BlackSurplus or sets.precast.FC.Black)
     end
@@ -106,9 +122,13 @@ function job_post_midcast(spell, action, spellMap, eventArgs)
     end 
 
     -- ★震天動地の章が発動中の場合は、属性帯（get_hachirin）を着替えずにスキップし、
-    --   sets.buff['震天動地の章']（手：ＡＢガウン+3等）を最優先で確実に装備する
+    --   sets.buff['震天動地の章']（手：ＡＢガウン+3等）を最優先で確実に装備する。
+    --   インパクトと回復魔法 (ケアル系など) には、ここで重ねて着ない (インパクトは上のループと同じく除外。
+    --   回復魔法は、上のループで着た分だけにして、ほかの章のセットを上書きしない)
     if is_shinten then
-        if sets.buff['震天動地の章'] then
+        local skip_shinten_set = spell.name == 'インパクト' or spell.skill == '回復魔法'
+            or spellMap == 'Cure' or spellMap == 'Curaga'
+        if sets.buff['震天動地の章'] and not skip_shinten_set then
             equip(sets.buff['震天動地の章'])
         end
     else
@@ -146,11 +166,20 @@ function job_state_change(stateField, newValue, oldValue)
     if stateField == 'Vagary' then
         if newValue then
             equip(sets.precast.FC)
-            disable('range','ammo','head','neck','left_ear','right_ear','body','hands','left_ring','right_ring','back','waist','legs','feet')
+            disable(unpack(VAGARY_SLOTS))
+            vagary_locked = true
         else
-            enable('range','ammo','head','neck','left_ear','right_ear','body','hands','left_ring','right_ring','back','waist','legs','feet')
-            IdleMelee()
+            release_vagary_lock()
+            if IdleMelee then
+                IdleMelee()
+            else
+                handle_equipping_gear(player.status)
+            end
         end
+    elseif stateField == 'Reset All' then
+        -- gs c reset all: Mote は Vagary を既定 (オフ) に戻さないので、ここで戻して固定を解く
+        state.VagaryMode:reset()
+        release_vagary_lock()
     end
 end
 

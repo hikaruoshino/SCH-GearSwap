@@ -103,6 +103,7 @@ end
 -- 属性帯 (天候・曜日) とオルペウスサッシュ (距離) のうち、効果が大きいほうの腰装備を返す。
 -- 同じなら、対象が動いても効果が変わらない帯を選ぶ。どちらも効果が無ければ nil (セットの腰装備のまま)
 function get_elemental_waist(spell)
+    if not spell then return nil end
     local obi_bonus = get_obi_bonus(spell.element)
     if not obi_bonus then return nil end   -- 属性の無いもの
     local orpheus_bonus = get_orpheus_bonus(spell.target and spell.target.distance)
